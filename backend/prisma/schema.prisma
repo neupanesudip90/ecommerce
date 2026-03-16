@@ -1,0 +1,615 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+//category model with self relation for parent-child categories
+model Category {
+  id           String     @id @default(uuid())
+  name         String
+  slug         String     @unique
+  parentId     String?
+  image        String?
+   imagePublicId String? 
+  isActive     Boolean    @default(true)
+  displayOrder Int        @default(0)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  // self relation(clothing ->tshirts ,jeans)
+  //self relation for parent-child categories
+  // a category can have one parent but many children for example clothing can be parent of tshirts and jeans but tshirts can have only one parent which is clothing
+  parent       Category?  @relation("CategoryTree", fields: [parentId], references: [id])  // optional because top level categories won't have a parent
+  children     Category[] @relation("CategoryTree") // a category can have many children but only one parent  
+
+  products Product[]
+}
+
+//brand model
+model Brand {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  slug        String    @unique
+  logoUrl     String?
+   logoPublicId  String?
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // relation
+  products    Product[]
+}
+
+//product model
+model Product {
+  id               String    @id @default(uuid())
+  name             String
+  slug             String    @unique
+  description      String
+  shortDescription String?
+  isActive         Boolean   @default(true)
+  isFeatured       Boolean   @default(false)
+  isNewArrival     Boolean   @default(false)
+
+  // SEO
+  metaTitle        String?
+  metaDescription  String?
+
+  // relations
+  brandId          String
+  brand            Brand     @relation(fields: [brandId], references: [id])
+  
+
+  categoryId       String
+  category         Category  @relation(fields: [categoryId], references: [id])
+
+  // child relations
+  variants         ProductVariant[]
+  images           ProductImage[]
+  attributes       ProductAttribute[]
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+}
+
+//product variant model
+model ProductVariant {
+  id               String    @id @default(uuid())
+  
+  // parent product
+  productId        String
+  product          Product   @relation(fields: [productId], references: [id])
+
+  // variant details
+  sku              String    @unique
+  size             String
+  color            String
+  colorHex         String?
+
+  // pricing
+  price            Decimal
+  compareAtPrice   Decimal?
+
+  // physical
+  weight           Decimal?
+
+  isActive         Boolean   @default(true)
+  displayOrder     Int       @default(0)
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // child relations
+  inventory        Inventory?
+  images           ProductImage[]
+  cartItems        CartItem[]  
+  orderItems       OrderItem[]
+}
+
+//inventory model
+model Inventory {
+  id                 String         @id @default(uuid())
+
+  // parent variant
+  variantId          String         @unique
+  variant            ProductVariant @relation(fields: [variantId], references: [id])
+
+  // stock numbers
+  quantity           Int            @default(0)
+  reservedQuantity   Int            @default(0)
+  lowStockThreshold  Int            @default(5)
+
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  // child relation
+  logs               InventoryLog[]
+}
+
+//inventory log model
+model InventoryLog {
+  id              String        @id @default(uuid())
+
+  // parent inventory
+  inventoryId     String
+  inventory       Inventory     @relation(fields: [inventoryId], references: [id])
+
+  // what happened
+  changeType      ChangeType
+  quantityBefore  Int
+  quantityChange  Int
+  quantityAfter   Int
+
+  // why it happened
+  referenceId     String?
+  note            String?
+
+  // who did it
+  performedBy     String?
+  performer      User?         @relation(fields: [performedBy], references: [id])
+
+  createdAt       DateTime      @default(now())
+}
+
+enum ChangeType {
+  RESTOCK
+  SOLD
+  RETURNED
+  CANCELLED
+  MANUAL_ADJUSTMENT
+  DAMAGED
+}
+
+//product image model
+model ProductImage {
+  id          String          @id @default(uuid())
+
+  // which product
+  productId   String
+  product     Product         @relation(fields: [productId], references: [id])
+
+  // which variant (optional)
+  variantId   String?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id])
+
+  // image details
+  imageUrl    String
+   publicId     String?  
+  altText     String?
+  isPrimary   Boolean         @default(false)
+  displayOrder Int            @default(0)
+
+  createdAt   DateTime        @default(now())
+}
+
+//product attribute model
+model ProductAttribute {
+  id             String   @id @default(uuid())
+
+  // parent product
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id])
+
+  // key value pair
+  attributeName  String
+  attributeValue String
+
+  displayOrder   Int      @default(0)
+
+  createdAt      DateTime @default(now())
+}
+
+
+// ENUM for roles
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+// ENUM for auth providers
+enum AuthProviderType {
+  EMAIL
+  GOOGLE
+}
+
+// core user table
+model User {
+  id          String    @id @default(uuid())
+  name        String
+  email       String    @unique
+  phone       String?   @unique
+  role        Role      @default(CUSTOMER)
+  avatar      String?
+
+  isActive    Boolean   @default(true)
+  isVerified  Boolean   @default(false)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime? 
+
+  // child relations
+  authProviders   AuthProvider[]
+  sessions        Session[]
+  addresses       Address[]
+  carts           Cart[]
+  orders          Order[]
+  couponUsages     CouponUsage[]
+  inventoryLogs    InventoryLog[]
+  orderStatusLogs  OrderStatusLog[]
+}
+
+// how user logs in
+model AuthProvider {
+  id           String          @id @default(uuid())
+
+  // parent user
+  userId       String
+  user         User            @relation(fields: [userId], references: [id])
+
+  // which method
+  provider     AuthProviderType
+
+  // for EMAIL auth
+  passwordHash String?
+
+  // for GOOGLE auth
+  providerUserId  String?      // Google's unique user id
+  providerEmail   String?      // email from Google
+
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@unique([userId, provider]) // one provider type per user
+}
+
+// active sessions
+model Session {
+  id           String    @id @default(uuid())
+
+  // parent user
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+
+  token        String    @unique
+  deviceInfo   String?
+  ipAddress    String?
+  expiresAt    DateTime
+  
+  createdAt    DateTime  @default(now())
+}
+
+// user addresses
+model Address {
+  id           String    @id @default(uuid())
+
+  // parent user
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+
+  label        String?   // "Home", "Office", "Other"
+  fullName     String
+  phone        String
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String
+  country      String
+  postalCode   String
+  isDefault    Boolean   @default(false)
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+// cart status enum
+enum CartStatus {
+  ACTIVE       // currently being used
+  MERGED       // guest cart merged into user cart
+  ABANDONED    // user left without buying
+  CONVERTED    // became an order
+}
+
+model Cart {
+  id          String      @id @default(uuid())
+
+  // who owns this cart
+  userId      String?     // null if guest
+  user        User?       @relation(fields: [userId], references: [id])
+  sessionId   String?     // for guest users
+
+  status      CartStatus  @default(ACTIVE)
+
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // child relations
+  items       CartItem[]
+
+  @@index([userId])
+  @@index([sessionId])
+}
+
+model CartItem {
+  id            String          @id @default(uuid())
+
+  // parent cart
+  cartId        String
+  cart          Cart            @relation(fields: [cartId], references: [id])
+
+  // which variant
+  variantId     String
+  variant       ProductVariant  @relation(fields: [variantId], references: [id])
+
+  quantity      Int             @default(1)
+  savedForLater Boolean         @default(false)
+
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@unique([cartId, variantId]) // same variant cant be added twice
+}
+
+enum OrderStatus {
+  PENDING          // order placed, payment not done
+  CONFIRMED        // payment successful
+  PROCESSING       // being packed in warehouse
+  SHIPPED          // out for delivery
+  DELIVERED        // customer received
+  CANCELLED        // cancelled before shipping
+  RETURNED         // customer returned after delivery
+  REFUNDED         // money sent back
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  UPI
+  NET_BANKING
+  CASH_ON_DELIVERY
+  WALLET
+}
+
+enum ShipmentStatus {
+  PREPARING        // being packed
+  SHIPPED          // handed to courier
+  IN_TRANSIT       // on the way
+  OUT_FOR_DELIVERY // last mile
+  DELIVERED        // reached customer
+  RETURNED         // sent back to warehouse
+}
+
+// main order table
+model Order {
+  id                String       @id @default(uuid())
+
+  // who ordered
+  userId            String
+  user              User         @relation(fields: [userId], references: [id])
+
+  // order status
+  status            OrderStatus  @default(PENDING)
+
+  // address snapshot at time of order
+  // stored as JSON - not linked to Address table
+  shippingAddress   Json
+  billingAddress    Json
+
+  // pricing breakdown
+  subtotal          Decimal      // sum of all items before discount
+  discountAmount    Decimal      @default(0)
+  taxAmount         Decimal      @default(0)
+  shippingAmount    Decimal      @default(0)
+  total             Decimal      // final amount paid
+
+  // coupon used
+  couponId          String?
+  coupon     Coupon?  @relation(fields: [couponId], references: [id])
+  couponCode        String?      // snapshot of coupon code
+
+  notes             String?      // special instructions from customer
+
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  // child relations
+  items             OrderItem[]
+  payment           Payment?
+  shipment          Shipment?
+  statusLogs        OrderStatusLog[]
+  couponUsage       CouponUsage?
+}
+
+// each product line in the order
+model OrderItem {
+  id              String         @id @default(uuid())
+
+  // parent order
+  orderId         String
+  order           Order          @relation(fields: [orderId], references: [id])
+
+  // which variant
+  variantId       String
+  variant         ProductVariant @relation(fields: [variantId], references: [id])
+
+  // snapshots at time of purchase
+  productName     String         // snapshot
+  variantSku      String         // snapshot
+  size            String         // snapshot
+  color           String         // snapshot
+  imageUrl        String?        // snapshot
+
+  // price snapshot
+  unitPrice       Decimal        // price at time of purchase
+  quantity        Int
+  totalPrice      Decimal        // unitPrice × quantity
+
+  createdAt       DateTime       @default(now())
+}
+
+// payment details
+model Payment {
+  id                String        @id @default(uuid())
+
+  // parent order
+  orderId           String        @unique
+  order             Order         @relation(fields: [orderId], references: [id])
+
+  status            PaymentStatus @default(PENDING)
+  method            PaymentMethod
+
+  // payment gateway details
+  gateway           String?       // "stripe", "razorpay", "phonepe"
+  gatewayOrderId    String?       // id from payment gateway
+  gatewayPaymentId  String?       // transaction id from gateway
+  gatewaySignature  String?       // verification signature
+
+  amount            Decimal
+  currency          String        @default("INR")
+
+  paidAt            DateTime?
+  failureReason     String?
+
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+// delivery tracking
+model Shipment {
+  id              String         @id @default(uuid())
+
+  // parent order
+  orderId         String         @unique
+  order           Order          @relation(fields: [orderId], references: [id])
+
+  status          ShipmentStatus @default(PREPARING)
+
+  // courier details
+  carrier         String?        // "BlueDart", "Delhivery", "FedEx"
+  trackingNumber  String?        @unique
+  trackingUrl     String?
+
+  // timestamps
+  shippedAt       DateTime?
+  estimatedDelivery DateTime?
+  deliveredAt     DateTime?
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+// full order journey log
+model OrderStatusLog {
+  id        String      @id @default(uuid())
+
+  // parent order
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id])
+
+  status    OrderStatus
+  note      String?
+  changedBy String?     // admin user id
+   changedByUser User?  @relation(fields: [changedBy], references: [id])
+  
+
+  createdAt DateTime    @default(now())
+}
+
+
+enum DiscountType {
+  PERCENTAGE    // 20% off
+  FLAT          // ₹500 off
+  FREE_SHIPPING // waive shipping charge
+}
+
+enum CouponAppliesTo {
+  ALL           // entire order
+  PRODUCT       // specific products only
+  CATEGORY      // specific categories only
+  BRAND         // specific brands only
+}
+
+model Coupon {
+  id                String          @id @default(uuid())
+
+  // basic info
+  code              String          @unique
+  description       String?
+
+  // discount details
+  discountType      DiscountType
+  discountValue     Decimal         // 20 for 20% or 500 for flat ₹500
+
+  // restrictions
+  minOrderAmount    Decimal?        // minimum cart value to apply
+  maxDiscountAmount Decimal?        // cap on percentage discount
+  maxUses           Int?            // total uses allowed across all users
+  usedCount         Int             @default(0)
+  maxUsesPerUser    Int             @default(1)
+
+  // validity
+  validFrom         DateTime
+  validUntil        DateTime?
+  isActive          Boolean         @default(true)
+
+  // where it applies
+  appliesTo         CouponAppliesTo @default(ALL)
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  // child relations
+  restrictions      CouponRestriction[]
+  usages            CouponUsage[]
+  orders  Order[]
+
+}
+
+// which specific products/categories/brands coupon applies to
+model CouponRestriction {
+  id         String          @id @default(uuid())
+
+  // parent coupon
+  couponId   String
+  coupon     Coupon          @relation(fields: [couponId], references: [id])
+
+  // what it applies to
+  entityType CouponAppliesTo // PRODUCT, CATEGORY, BRAND
+  entityId   String          // id of that product/category/brand
+
+  createdAt  DateTime        @default(now())
+}
+
+// track every coupon usage
+model CouponUsage {
+  id         String    @id @default(uuid())
+
+  // parent coupon
+  couponId   String
+  coupon     Coupon    @relation(fields: [couponId], references: [id])
+
+  // who used it
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+
+  // which order
+  orderId    String    @unique
+  order      Order     @relation(fields: [orderId], references: [id])
+
+  discountAmount Decimal  // how much discount was actually given
+  usedAt         DateTime @default(now())
+
+  @@unique([couponId, userId]) // one coupon per user
+}
